@@ -1,49 +1,51 @@
 FROM --platform=linux/amd64 ubuntu:22.04
 
-# إعداد المتغيرات الأساسية
-ENV DEBIAN_FRONTEND=noninteractive
+ENV DEBIAN_FRONTEND=noninteractive \
+    TZ=UTC
 
-# تحديث النظام وتثبيت الأدوات الأساسية في طبقة واحدة لتقليل حجم الصورة
-RUN apt update -y && apt install -y \
+# 1. تثبيت الأدوات الأساسية وإضافة مستودع Python 3.11 أولاً
+RUN apt-get update && apt-get install -y --no-install-recommends \
     software-properties-common \
-    openssh-server \
-    sudo \
-    vim \
-    net-tools \
+    ca-certificates \
     curl \
     wget \
     git \
+    gnupg \
+    && add-apt-repository -y ppa:deadsnakes/ppa \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends \
+    openssh-server \
+    sudo \
+    screen \
+    nano \
+    vim \
+    net-tools \
     tzdata \
     ffmpeg \
+    build-essential \
     python3.11 \
     python3.11-dev \
+    python3.11-venv \
     python3.11-distutils \
-    build-essential \
-    && add-apt-repository ppa:deadsnakes/ppa -y \
-    && apt update -y \
     && rm -rf /var/lib/apt/lists/*
 
-# تثبيت pip لبايثون 3.11
+# 2. تثبيت pip لـ Python 3.11 ومكتبة telethon
 RUN curl -sS https://bootstrap.pypa.io/get-pip.py | python3.11 \
-    && python3.11 -m pip install --upgrade pip setuptools wheel
+    && python3.11 -m pip install --no-cache-dir --upgrade pip setuptools wheel \
+    && python3.11 -m pip install --no-cache-dir telethon
 
-# تثبيت مكتبة تيليثون
-RUN python3.11 -m pip install --no-cache-dir telethon
-
-# إعداد مجلد العمل
+# 3. تجهيز مجلد العمل واستنساخ السورس (عدّل الرابط إذا أردت سورساً آخر)
 WORKDIR /root
+RUN git clone https://github.com/2mrxe2/pro /root/pro \
+    && if [ -f /root/pro/requirements.txt ]; then python3.11 -m pip install --no-cache-dir -r /root/pro/requirements.txt; fi
 
-# سحب الكود
-RUN git clone https://github.com/2mrxe2/pro
-
-# إعداد SSH
+# 4. تهيئة خادم SSH والسماح بدخول root بكلمة مرور
 RUN mkdir -p /var/run/sshd \
-    && echo "root:Ali71931@@" | chpasswd \
-    && sed -i 's/#PermitRootLogin prohibit-password/PermitRootLogin yes/' /etc/ssh/sshd_config
+    && sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config \
+    && sed -i 's/^#\?PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config \
+    && sed -i 's/^#\?Port .*/Port 22/' /etc/ssh/sshd_config
 
-# فتح المنفذ
 EXPOSE 22
 
-# تشغيل SSH في الخلفية، وسنعتمد على دخولك اليدوي لتشغيل البوت
-# قمنا بإضافة أمر إبقاء الحاوية حية
-CMD ["/usr/sbin/sshd", "-D"]
+# 5. قراءة كلمة مرور root من متغير البيئة ROOT_PASSWORD في Railway وتشغيل SSH
+CMD ["sh", "-c", "echo \"root:${ROOT_PASSWORD:-ChangeMe123!}\" | chpasswd && exec /usr/sbin/sshd -D"]
